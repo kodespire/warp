@@ -712,6 +712,10 @@ class TestSubscriptTypes(unittest.TestCase):
         code2 = get_type_code(tile_concrete)
         self.assertNotEqual(code, code2)
 
+        # tile shapes with identical digit concatenation must remain distinct
+        self.assertNotEqual(get_type_code(wp.tile[float, 2, 4]), get_type_code(wp.tile[float, 24]))
+        self.assertNotEqual(get_type_code(wp.tile[float, 2, 4]), get_type_code(wp.tile[float, 4, 2]))
+
     def test_unrecognized_dtype_passthrough(self):
         """Verify unrecognized dtypes are passed through without immediate error."""
 

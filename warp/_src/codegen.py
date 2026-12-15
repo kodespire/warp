@@ -1323,6 +1323,44 @@ def func_match_args(func, arg_types, kwarg_types, allow_erasure=False):
     return _match_bound_arg_types(func, tuple(bound_arg_types.arguments.values()), allow_erasure)
 
 
+def _unwrap_tuple_types(t):
+    if is_tuple(t):
+        return t.types
+    if get_origin(t) is tuple:
+        return get_args(t)
+    if isinstance(t, tuple):
+        return t
+    return None
+
+
+def _tile_types_exact_match(param_type, arg_type):
+    if is_tile(param_type):
+        if not is_tile(arg_type):
+            return False
+        param_shape = tuple(param_type.shape) if isinstance(param_type.shape, (list, tuple)) else param_type.shape
+        arg_shape = tuple(arg_type.shape) if isinstance(arg_type.shape, (list, tuple)) else arg_type.shape
+        param_strides = (
+            tuple(param_type.strides) if isinstance(param_type.strides, (list, tuple)) else param_type.strides
+        )
+        arg_strides = tuple(arg_type.strides) if isinstance(arg_type.strides, (list, tuple)) else arg_type.strides
+        return (
+            param_shape == arg_shape
+            and param_type.storage == arg_type.storage
+            and param_type.layout == arg_type.layout
+            and param_strides == arg_strides
+            and param_type.owner == arg_type.owner
+        )
+
+    param_elems = _unwrap_tuple_types(param_type)
+    arg_elems = _unwrap_tuple_types(arg_type)
+    if param_elems is not None and arg_elems is not None:
+        return len(param_elems) == len(arg_elems) and all(
+            _tile_types_exact_match(p, a) for p, a in zip(param_elems, arg_elems, strict=True)
+        )
+
+    return True
+
+
 def _match_bound_arg_types(func, bound_arg_types, allow_erasure):
     # Check the given argument types against the ones defined on the function.
     for bound_arg_type, func_arg_type in zip(bound_arg_types, func.input_types.values(), strict=True):
@@ -1366,6 +1404,13 @@ def _match_bound_arg_types(func, bound_arg_types, allow_erasure):
             # (allow_erasure) so exact overloads always win over parent-typed ones.
             if allow_erasure and type_erased_parent(bound_arg_type_stripped) is param_type:
                 continue
+            return False
+
+        # Generic instantiations bake concrete tile metadata (shape, storage, layout,
+        # strides, and ownership) into inferred local/return types and compile-time
+        # checks (e.g., wp.untile()), so only reuse an instantiation when its tile
+        # parameters match the argument.
+        if func.generic_parent is not None and not _tile_types_exact_match(param_type, bound_arg_type_stripped):
             return False
 
     return True

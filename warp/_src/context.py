@@ -682,6 +682,10 @@ class Function:
                             overload_annotations[k] = default_type
 
                 ovl = shallowcopy(f)
+                # Give each generic instantiation its own native C++ identifier so
+                # instantiations with identical C++ template signatures (such as
+                # tile or tile_stack parameters) do not collide in generated code.
+                ovl.native_func = generate_unique_function_identifier(f.native_func)
                 ovl.adj = warp._src.codegen.Adjoint(f.func, overload_annotations, source=f.adj.source)
                 ovl.input_types = overload_annotations
                 ovl.value_func = None

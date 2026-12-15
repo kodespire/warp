@@ -9516,8 +9516,19 @@ def type_matches_template(arg_type, template_type):
     template_type = type_to_warp(template_type)
 
     # arg type must be concrete
-    if type_is_generic(arg_type):
+    if type_is_generic(arg_type) or (
+        is_tile(arg_type) and (type_is_generic(arg_type.dtype) or not isinstance(arg_type.shape, (list, tuple)))
+    ):
         return False
+
+    if is_tile(template_type):
+        if not is_tile(arg_type):
+            return False
+        if not type_matches_template(arg_type.dtype, template_type.dtype):
+            return False
+        if isinstance(template_type.shape, (list, tuple)):
+            return tuple(arg_type.shape) == tuple(template_type.shape)
+        return True
 
     # if template type is not generic, the argument type must match exactly
     # (with special handling for array type matching)
@@ -9760,10 +9771,17 @@ def get_type_code(arg_type) -> str:
     elif isinstance(arg_type, warp._src.codegen.Struct):
         return arg_type.native_name
     elif isinstance(arg_type, tile):
-        shape_string = "?" if arg_type.shape is Any else "".join(str(num) for num in arg_type.shape)
         storage = "s" if arg_type.storage == "shared" else "r"
         dtype_code = "?" if arg_type.dtype is Any else get_type_code(arg_type.dtype)
-        return f"t{storage}{shape_string}{dtype_code}"
+        if not isinstance(arg_type.shape, (list, tuple)):
+            return f"t{storage}?{dtype_code}"
+        shape_string = "x".join(str(num) for num in arg_type.shape)
+        strides_string = (
+            "x".join(str(s) for s in arg_type.strides) if isinstance(arg_type.strides, (list, tuple)) else "?"
+        )
+        layout_code = "r" if arg_type.layout == "rowmajor" else ("c" if arg_type.layout == "colmajor" else "n")
+        owner_code = "o" if arg_type.owner else "v"
+        return f"t{storage}{shape_string}s{strides_string}{layout_code}{owner_code}{dtype_code}"
     elif isinstance(arg_type, tile_stack):
         dtype_code = get_type_code(arg_type.dtype)
         return f"ts{arg_type.capacity}{dtype_code}"
